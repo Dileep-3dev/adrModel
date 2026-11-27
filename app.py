@@ -464,7 +464,16 @@ trained_csv_path = os.path.join("results", "trained_drugs.csv")
 # Load and validate bundle BEFORE tabs to ensure st.stop() prevents tab execution
 bundle_path = bundle_map.get(model_name)
 if not bundle_path or not os.path.exists(bundle_path):
-    st.error(f"Selected model '{model_name}' not found. Place model bundles in the 'models' folder.")
+    st.error(f"No trained model found for '{model_name}'.")
+    st.markdown(
+        "The trained bundle is ~269 MB, so it is not committed to this repository. "
+        "Rebuild it from the training data with:"
+    )
+    st.code("python train_all.py", language="bash")
+    st.caption(
+        "That writes models/ovr_ensemble_bundle.joblib. "
+        "Measured results from the reference run are in models/training_metrics.json."
+    )
     st.stop()
 
 try:
