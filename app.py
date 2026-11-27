@@ -22,6 +22,15 @@ import joblib
 import numpy as np
 import pandas as pd
 import streamlit as st
+
+# Drawn before the remaining imports: joblib, plotly, scipy and pandas take
+# tens of seconds to import on a cold start, and Streamlit cannot render
+# anything until the script reaches its first command - so without this the
+# page stays blank and looks broken.
+st.set_page_config(page_title="ADR Predictor", page_icon="💊", layout="wide")
+st.title("💊 Adverse Drug Reaction Predictor")
+_boot_status = st.empty()
+_boot_status.info("Loading libraries and model - the first run takes a few moments...")
 from scipy.sparse import hstack, csr_matrix
 from textwrap import shorten
 from urllib.parse import quote
@@ -374,7 +383,8 @@ def best_match(q: str, candidates: List[str]) -> Tuple[str, float]:
 # ---------------------------
 # Streamlit UI
 # ---------------------------
-st.set_page_config(page_title="ADR Predictor", page_icon="💊", layout="wide")
+# Page config and title are set at the top, before the slow imports.
+_boot_status.empty()
 
 # Global styling to make UI more readable and attractive
 st.markdown(
