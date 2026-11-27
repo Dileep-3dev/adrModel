@@ -1,0 +1,470 @@
+================================================================================
+GOOGLE COLAB TRAINING SETUP GUIDE - ADR PREDICTION PROJECT
+================================================================================
+
+PROJECT: Uncovering Hidden Drug Toxicities: A Deep Neural Network Framework 
+         for Predicting Adverse Drug Reactions
+
+This guide ensures your project is ready for Google Colab training.
+
+================================================================================
+STEP 1: UPLOAD TO GOOGLE DRIVE
+================================================================================
+
+1. Create folder structure in Google Drive:
+   /content/drive/MyDrive/ADRProject/ADRs/
+
+2. Upload the ENTIRE ADRs folder to:
+   /content/drive/MyDrive/ADRProject/ADRs/
+
+3. Verify these files exist:
+   ✓ data/master_train.csv (YOUR MAIN DATASET - 75,636 rows)
+   ✓ experiments/experiment_ablation.py
+   ✓ experiments/experiment_baselines.py
+   ✓ experiments/experiment_temporal.py
+   ✓ experiments/evaluate_all.py
+   ✓ requirements-colab.txt
+
+================================================================================
+STEP 2: COLAB NOTEBOOK CELLS (Copy these into a new Colab notebook)
+================================================================================
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 1: Mount Drive & Setup
+───────────────────────────────────────────────────────────────────────────────
+```python
+# Mount Google Drive
+from google.colab import drive
+drive.mount('/content/drive')
+
+# Navigate to project
+import os
+os.chdir('/content/drive/MyDrive/ADRProject/ADRs')
+
+# Install requirements
+!pip install -q -r requirements-colab.txt
+
+print("\n" + "="*80)
+print("✓ SETUP COMPLETE")
+print("="*80)
+```
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 2: Verify Everything is Ready
+───────────────────────────────────────────────────────────────────────────────
+```python
+import os
+import pandas as pd
+import json
+
+print("="*80)
+print("PRE-FLIGHT VERIFICATION")
+print("="*80)
+
+# Check current directory
+print(f"\n✓ Working directory: {os.getcwd()}")
+
+# Check master dataset
+print("\n[1/4] Checking master dataset...")
+if os.path.exists('data/master_train.csv'):
+    df = pd.read_csv('data/master_train.csv')
+    label_cols = [c for c in df.columns if c.startswith('label_')]
+    source_cols = [c for c in df.columns if c.startswith('source_')]
+    print(f"  ✓ Found: data/master_train.csv")
+    print(f"  ✓ Rows: {len(df):,}")
+    print(f"  ✓ Columns: {len(df.columns)}")
+    print(f"  ✓ Labels (ADRs): {len(label_cols)}")
+    print(f"  ✓ Source flags: {source_cols}")
+else:
+    print("  ✗ ERROR: data/master_train.csv NOT FOUND")
+    print("  → Upload your dataset first!")
+
+# Check experiment scripts
+print("\n[2/4] Checking experiment scripts...")
+exp_files = [
+    'experiments/experiment_ablation.py',
+    'experiments/experiment_baselines.py',
+    'experiments/experiment_temporal.py',
+    'experiments/evaluate_all.py'
+]
+all_present = True
+for filepath in exp_files:
+    exists = os.path.exists(filepath)
+    status = "✓" if exists else "✗"
+    print(f"  {status} {filepath}")
+    if not exists:
+        all_present = False
+
+# Check for old checkpoints (from previous runs)
+print("\n[3/4] Checking for previous checkpoints...")
+checkpoints = [
+    'experiments/.ablation_checkpoint.json',
+    'experiments/.baseline_checkpoint.json',
+    'experiments/.temporal_checkpoint.json',
+    'experiments/.evaluation_checkpoint.json'
+]
+has_checkpoints = False
+for cp in checkpoints:
+    if os.path.exists(cp):
+        with open(cp) as f:
+            data = json.load(f)
+        completed = data.get('completed', [])
+        if completed:
+            print(f"  ✓ Found checkpoint: {cp}")
+            print(f"    → {len(completed) if isinstance(completed, list) else 1} items completed")
+            has_checkpoints = True
+
+if not has_checkpoints:
+    print("  ⊘ No previous checkpoints (starting fresh)")
+
+# Check required packages
+print("\n[4/4] Checking required packages...")
+required_packages = [
+    'numpy', 'pandas', 'scipy', 'sklearn', 
+    'lightgbm', 'xgboost', 'matplotlib', 'seaborn'
+]
+for pkg in required_packages:
+    try:
+        __import__(pkg)
+        print(f"  ✓ {pkg}")
+    except ImportError:
+        print(f"  ✗ {pkg} NOT INSTALLED")
+
+print("\n" + "="*80)
+if all_present and os.path.exists('data/master_train.csv'):
+    print("✅ ALL CHECKS PASSED - READY TO TRAIN!")
+else:
+    print("❌ SOME CHECKS FAILED - Fix errors above")
+print("="*80)
+```
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 3: Experiment 1 - Ablation Study (60-90 min)
+───────────────────────────────────────────────────────────────────────────────
+```python
+import time
+import os
+import json
+
+print("\n" + "="*80)
+print("EXPERIMENT 1/4: ABLATION STUDY")
+print("="*80)
+print("Testing impact of removing each data source")
+print("Estimated time: 60-90 minutes")
+print("="*80 + "\n")
+
+start = time.time()
+
+# Run experiment (with checkpoint support)
+!python experiments/experiment_ablation.py
+
+elapsed = (time.time() - start) / 60
+print(f"\n✓ Ablation Study Complete! ({elapsed:.1f} minutes)")
+
+# Verify results
+if os.path.exists('experiments/ablation_results.json'):
+    with open('experiments/ablation_results.json') as f:
+        results = json.load(f)
+    ablations = results.get('ablations', [])
+    print(f"\n✅ Results saved: {len(ablations)} configurations tested")
+    
+    # Show best config
+    if ablations:
+        best = max(ablations, key=lambda x: x['mean_auc'])
+        print(f"   Best config: {best['config']}")
+        print(f"   Best AUC: {best['mean_auc']:.4f}")
+else:
+    print("\n⚠ Results file not found - check for errors above")
+```
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 4: Experiment 2 - Baseline Comparison (60-90 min)
+───────────────────────────────────────────────────────────────────────────────
+```python
+import time
+import os
+import json
+
+print("\n" + "="*80)
+print("EXPERIMENT 2/4: BASELINE COMPARISON")
+print("="*80)
+print("Comparing: Ensemble vs LightGBM vs XGBoost vs LogReg")
+print("Estimated time: 60-90 minutes")
+print("="*80 + "\n")
+
+start = time.time()
+
+# Run experiment (with checkpoint support)
+!python experiments/experiment_baselines.py
+
+elapsed = (time.time() - start) / 60
+print(f"\n✓ Baseline Comparison Complete! ({elapsed:.1f} minutes)")
+
+# Verify results
+if os.path.exists('experiments/baseline_comparison.json'):
+    with open('experiments/baseline_comparison.json') as f:
+        results = json.load(f)
+    baselines = results.get('baselines', [])
+    print(f"\n✅ Results saved: {len(baselines)} models compared")
+    
+    # Show model comparison
+    print("\n   Model Performance:")
+    for model in baselines:
+        print(f"   {model['model']:<30} AUC={model['mean_auc']:.4f}")
+else:
+    print("\n⚠ Results file not found - check for errors above")
+```
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 5: Experiment 3 - Temporal Validation (30-45 min)
+───────────────────────────────────────────────────────────────────────────────
+```python
+import time
+import os
+import json
+
+print("\n" + "="*80)
+print("EXPERIMENT 3/4: TEMPORAL VALIDATION")
+print("="*80)
+print("Testing Q1 → Q2 generalization")
+print("Estimated time: 30-45 minutes")
+print("="*80 + "\n")
+
+start = time.time()
+
+# Run experiment (with checkpoint support)
+!python experiments/experiment_temporal.py
+
+elapsed = (time.time() - start) / 60
+print(f"\n✓ Temporal Validation Complete! ({elapsed:.1f} minutes)")
+
+# Verify results
+if os.path.exists('experiments/temporal_validation.json'):
+    with open('experiments/temporal_validation.json') as f:
+        results = json.load(f)
+    print(f"\n✅ Results saved")
+    print(f"   Mean AUC (Q2 test): {results['mean_auc']:.4f}")
+    print(f"   Labels evaluated: {results['n_labels_evaluated']}")
+else:
+    print("\n⚠ Results file not found - check for errors above")
+```
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 6: Experiment 4 - Evaluation & Visualization (10-15 min)
+───────────────────────────────────────────────────────────────────────────────
+```python
+import time
+import os
+
+print("\n" + "="*80)
+print("EXPERIMENT 4/4: EVALUATION & VISUALIZATION")
+print("="*80)
+print("Generating publication-ready figures and tables")
+print("Estimated time: 10-15 minutes")
+print("="*80 + "\n")
+
+start = time.time()
+
+# Run evaluation
+!python experiments/evaluate_all.py
+
+elapsed = (time.time() - start) / 60
+print(f"\n✓ Evaluation Complete! ({elapsed:.1f} minutes)")
+
+# Check outputs
+print("\n" + "="*80)
+print("GENERATED OUTPUTS:")
+print("="*80)
+
+# JSON results
+print("\n✓ Result Files:")
+results_files = {
+    'experiments/ablation_results.json': 'Ablation',
+    'experiments/baseline_comparison.json': 'Baseline',
+    'experiments/temporal_validation.json': 'Temporal',
+    'experiments/evaluation_report.json': 'Final Report'
+}
+
+for filepath, name in results_files.items():
+    if os.path.exists(filepath):
+        size = os.path.getsize(filepath) / 1024
+        print(f"  ✓ {name}: {filepath} ({size:.1f} KB)")
+    else:
+        print(f"  ✗ {name}: NOT FOUND")
+
+# Figures
+print("\n✓ Figures:")
+if os.path.exists('experiments/figures'):
+    figures = sorted(os.listdir('experiments/figures'))
+    for fig in figures:
+        size = os.path.getsize(f'experiments/figures/{fig}') / (1024*1024)
+        print(f"  ✓ {fig} ({size:.2f} MB)")
+else:
+    print("  ✗ No figures folder")
+
+# Tables
+print("\n✓ LaTeX Tables:")
+if os.path.exists('experiments/tables'):
+    tables = sorted(os.listdir('experiments/tables'))
+    for table in tables:
+        print(f"  ✓ {table}")
+else:
+    print("  ✗ No tables folder")
+
+print("\n" + "="*80)
+print("✅ ALL EXPERIMENTS COMPLETE!")
+print("="*80)
+```
+
+───────────────────────────────────────────────────────────────────────────────
+CELL 7: Final Summary & Download Results
+───────────────────────────────────────────────────────────────────────────────
+```python
+import os
+import json
+import zipfile
+from datetime import datetime
+
+print("\n" + "="*80)
+print("FINAL RESULTS SUMMARY")
+print("="*80)
+
+# Load all results
+results = {}
+for filename in ['ablation_results.json', 'baseline_comparison.json', 
+                 'temporal_validation.json', 'evaluation_report.json']:
+    path = f'experiments/{filename}'
+    if os.path.exists(path):
+        with open(path) as f:
+            results[filename] = json.load(f)
+
+# Display key metrics
+print("\n📊 KEY METRICS:")
+print("-"*80)
+
+if 'ablation_results.json' in results:
+    ablations = results['ablation_results.json'].get('ablations', [])
+    full_model = next((r for r in ablations if r['config'] == 'full'), None)
+    if full_model:
+        print(f"\n✓ Full Model Performance:")
+        print(f"  AUC-ROC: {full_model['mean_auc']:.4f} ± {full_model['std_auc']:.4f}")
+        print(f"  Average Precision: {full_model['mean_ap']:.4f}")
+        print(f"  F1 Score: {full_model['mean_f1']:.4f}")
+
+if 'baseline_comparison.json' in results:
+    baselines = results['baseline_comparison.json'].get('baselines', [])
+    print(f"\n✓ Model Comparison:")
+    for model in baselines:
+        print(f"  {model['model']:<30} AUC={model['mean_auc']:.4f}")
+    
+    # Show improvement
+    if len(baselines) >= 2:
+        ensemble = baselines[0]
+        lgb_only = baselines[1]
+        improvement = (ensemble['mean_auc'] - lgb_only['mean_auc']) * 100
+        print(f"\n  Ensemble improvement over single models: +{improvement:.2f}%")
+
+if 'temporal_validation.json' in results:
+    temporal = results['temporal_validation.json']
+    print(f"\n✓ Temporal Validation (Q1→Q2):")
+    print(f"  Test AUC: {temporal['mean_auc']:.4f}")
+    print(f"  Generalization: {'✓ Confirmed' if temporal['mean_auc'] > 0.70 else '⚠ Needs Review'}")
+
+# Create downloadable archive
+print("\n" + "="*80)
+print("CREATING DOWNLOAD ARCHIVE")
+print("="*80)
+
+archive_name = f"adr_results_{datetime.now().strftime('%Y%m%d_%H%M%S')}.zip"
+with zipfile.ZipFile(archive_name, 'w') as zipf:
+    # Add JSON results
+    for filename in results.keys():
+        zipf.write(f'experiments/{filename}', filename)
+    
+    # Add figures
+    if os.path.exists('experiments/figures'):
+        for fig in os.listdir('experiments/figures'):
+            zipf.write(f'experiments/figures/{fig}', f'figures/{fig}')
+    
+    # Add tables
+    if os.path.exists('experiments/tables'):
+        for table in os.listdir('experiments/tables'):
+            zipf.write(f'experiments/tables/{table}', f'tables/{table}')
+
+print(f"\n✓ Archive created: {archive_name}")
+print(f"  Size: {os.path.getsize(archive_name)/(1024*1024):.2f} MB")
+
+# Download from Colab
+from google.colab import files
+files.download(archive_name)
+
+print("\n" + "="*80)
+print("✅ RESULTS PACKAGED & DOWNLOADED")
+print("="*80)
+print("\nUse these results for your thesis/publication!")
+```
+
+================================================================================
+STEP 3: IF DISCONNECTED (Checkpoint Resume)
+================================================================================
+
+If Google Colab disconnects during training:
+
+1. Re-run Cell 1 (Mount Drive & Setup)
+2. Re-run Cell 2 (Verify - will show checkpoint status)
+3. Re-run the interrupted experiment cell (it will resume automatically)
+
+The checkpoint system will:
+✓ Skip already completed configurations
+✓ Load previous results
+✓ Continue from where it stopped
+✓ NO WORK IS LOST!
+
+================================================================================
+TROUBLESHOOTING
+================================================================================
+
+Problem: "Out of Memory" error
+Solution: Restart runtime and reduce batch size in config/config.py
+
+Problem: Colab keeps disconnecting
+Solution: 
+  - Use Colab Pro ($10/month) for longer sessions
+  - Run during off-peak hours
+  - Keep browser tab active
+
+Problem: Training too slow
+Solution: 
+  - Use GPU runtime (Runtime → Change runtime type → GPU)
+  - Reduce FOLDS from 3 to 2 in experiment files
+
+Problem: Missing data/master_train.csv
+Solution: Upload your dataset to Google Drive first
+
+================================================================================
+EXPECTED RESULTS (for your thesis)
+================================================================================
+
+Based on your abstract, you should achieve:
+
+✓ AUC-ROC > 0.85 on full model
+✓ Ensemble outperforms baselines by 3-5%
+✓ Temporal validation AUC > 0.80
+✓ Publication-quality figures and LaTeX tables
+
+Total training time: 2-4 hours (with checkpoints)
+
+================================================================================
+QUESTIONS?
+================================================================================
+
+Check that:
+1. ✓ data/master_train.csv exists and has 75,636 rows
+2. ✓ All experiment files are present
+3. ✓ requirements-colab.txt is installed
+4. ✓ Working directory is /content/drive/MyDrive/ADRProject/ADRs
+
+If everything checks out, run the cells in order!
+
+Good luck with your project! 🚀
+================================================================================

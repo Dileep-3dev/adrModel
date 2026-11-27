@@ -35,3 +35,13 @@ train.csv
 
 # Misc
 .DS_Store
+
+# Trained bundle is 269 MB - rebuild with: python train_all.py
+models/*.joblib
+models/*.pt
+
+# Datasets are large and externally sourced
+adr_datasets/
+data/
+__pycache__/
+*.pyc

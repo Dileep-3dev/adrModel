@@ -1,157 +1,156 @@
 # 💊 adrModel — Multi-Label Adverse Drug Reaction Prediction
 
-> ### ⚠️ Status: incomplete — design and pipeline only
->
-> The data pipeline and model architecture are implemented, but **a full training run was never
-> completed** — the corpus outgrew the hardware I had available. There are no trained weights and
-> no published metrics in this repository.
->
-> I am keeping it public as a record of the data-engineering and modelling design, not as a working
-> model. Everything below describes **what the pipeline does when run**, not results I have measured.
+Predicting which of **80 adverse drug reactions** a drug is likely to cause, as a multi-label
+problem, with a trained LightGBM + XGBoost ensemble and a Streamlit interface for single and batch
+prediction.
 
-Predicting which **adverse drug reactions** a compound is likely to cause, by fusing three very
-different kinds of evidence: the molecule's chemical structure, curated pharmacovigilance
-databases, and free-text patient reviews.
+This repository holds **two pipelines at different stages of completion**, and it is worth being
+clear about which is which.
 
-A multi-label PyTorch pipeline over 16 data assets, with a self-contained Colab script for GPU
-training.
+| | Status | Input | Result |
+|---|---|---|---|
+| **`train_all.py`** — name-based ensemble | ✅ **trained, evaluated** | drug name | AUROC 0.754 |
+| **`colab_pipeline/`** — multi-source fusion | ⚠️ design only, never trained | SMILES + text + tabular | no results |
 
 ---
 
-## 🧪 The problem
+## ✅ The trained model
 
-A single drug can cause many side effects at once, so this is **multi-label**, not multi-class —
-each compound maps to a set of reactions rather than one. The label space is also badly imbalanced:
-common reactions like nausea appear constantly, while serious rare ones barely appear at all. A
-model optimized naively will learn to predict the common labels and ignore exactly the ones that
-matter most.
+A one-vs-rest ensemble over 80 ADR labels, trained December 2025.
 
----
+### Measured results
 
-## 🧬 Data sources
-
-| Source | What it contributes |
+| Metric | Value |
 |---|---|
-| **SIDER** | Curated drug → side-effect relationships from drug labels |
-| **ChEMBL** | Bioactivity and chemical property data |
-| **Drugs.com** | Free-text patient reviews, as a real-world signal |
-| **SMILES structures** | The molecule itself, via RDKit fingerprints |
-| **Auto-ingested directories** | 11 supporting folders harvested for drug/ADR mention pairs |
+| **AUROC (micro)** | **0.7544** |
+| F1 (micro) | 0.3710 |
+| F1 (macro) | 0.3424 |
+| AUPR (micro) | 0.3221 |
 
-The loader normalizes drug names across sources (spelling, casing, salt forms) so the same compound
-lines up across databases — the unglamorous part that determines whether any of this works.
+Per-label F1 ranges from 0.148 to 0.575, median 0.339. The best-predicted reactions are the
+common ones:
+
+| ADR | F1 |
+|---|---|
+| nausea | 0.575 |
+| rash | 0.558 |
+| vomiting | 0.557 |
+| headache | 0.550 |
+| dizziness | 0.537 |
+
+**How to read these numbers.** An F1 near 0.37 looks low in isolation, but this is 80-label
+multi-label classification where most labels are rare, and F1 is unforgiving in that setting. The
+AUROC of 0.754 is the more informative figure: the model ranks drugs by reaction risk
+substantially better than chance. It is a modest, honest result — not a strong one, and not a
+failure.
+
+### Architecture
+
+```
+drug name
+   │
+   ├─▶ TF-IDF word n-grams (1-2)      7,231 features
+   ├─▶ TF-IDF char n-grams (3-5)     10,000 features   char_wb
+   ├─▶ length features                name length, token count
+   │
+   ├─▶ one-vs-rest: 80 independent binary classifiers
+   │     ├─ LightGBM   weight 0.55
+   │     └─ XGBoost    weight 0.45
+   │
+   ├─▶ per-label decision thresholds, tuned rather than left at 0.5
+   │
+   └─▶ 80 independent ADR probabilities
+```
+
+Trained with 3-fold validation, up to 1,200 boosting rounds, early stopping at 100.
+
+### Why a drug's *name* predicts its side effects
+
+This is the part worth understanding. Drug naming is not arbitrary — international stems encode
+pharmacological class:
+
+| Stem | Class | Example |
+|---|---|---|
+| `-olol` | beta blockers | propranolol |
+| `-pril` | ACE inhibitors | lisinopril |
+| `-statin` | HMG-CoA reductase inhibitors | atorvastatin |
+| `-azepam` | benzodiazepines | diazepam |
+
+Character n-grams pick up exactly these substrings, so the model is really learning *drug class →
+typical reactions*. That explains both why it works at all and why it plateaus: it cannot
+distinguish two drugs in the same class, and it knows nothing about dose, chemistry or patient.
+
+**It is a naming-convention model, not a pharmacological one.** Treat the output as a prior, never
+as a prediction about a specific patient.
 
 ---
 
-## 🏗️ Pipeline
+## ⚠️ The unfinished pipeline
 
-```
- SIDER ──┐
- ChEMBL ─┤
-Drugs.com┤──▶ normalize_name ──▶ build_feature_table ──┐
- SMILES ─┤      (align drugs across sources)           │
- 11 dirs ┘                                             │
-                                                       ▼
-   RDKit fingerprints ───────────┐              StandardScaler
-   SentenceTransformer embeddings┤──────────────────▶ │
-   Tabular / numeric features ───┘                    ▼
-                                              MultiLabelNet
-                                        (Linear → BatchNorm →
-                                         Dropout, ×3 blocks)
-                                                       │
-                                        BCEWithLogitsLoss
-                                     + per-label pos_weight
-                                                       │
-                                                       ▼
-                                   micro/macro F1 · AUROC · AUPR
-```
+`colab_pipeline/train_all_data_model.py` is a more ambitious design: fuse SIDER, ChEMBL,
+Drugs.com patient reviews and RDKit molecular fingerprints across 16 data assets, encode free text
+with SentenceTransformers, and train a multi-label PyTorch network with per-label positive
+weighting.
 
-### Design notes
+**It was never trained to completion.** The full corpus outgrew the hardware available, so there
+are no weights and no metrics from it. The code is kept because the data-engineering design is the
+useful part, but nothing in this README's results section comes from it.
 
-**Three feature families, one table.** Chemical structure (RDKit fingerprints from SMILES),
-semantic text (SentenceTransformer embeddings of reviews and descriptions) and plain tabular
-features are concatenated into a single scaled feature matrix.
-
-**Class imbalance is handled at the loss.** `compute_pos_weights` derives a per-label positive
-weight that feeds `BCEWithLogitsLoss`, so rare reactions are not drowned out by common ones.
-
-**The metrics match the problem.** Accuracy is meaningless on imbalanced multi-label data — predict
-all zeros and you score well. The pipeline reports **micro and macro F1, AUROC and AUPR** instead,
-and macro-averaging is what reveals whether rare labels are actually being learned.
-
-**Validation logits are saved.** `validation_outputs.npz` keeps raw predictions so decision
-thresholds can be tuned per label after training, rather than defaulting to 0.5 everywhere.
+If you are picking this up: start with one data source and a subset of labels so a run fits in a
+free Colab session, get a baseline, and scale from there. Designing for the whole corpus before
+checking it could train was the mistake.
 
 ---
 
 ## 🛠️ Stack
 
-`PyTorch` · `sentence-transformers` · `RDKit` · `scikit-learn` · `pandas` · `NumPy` · `joblib` · `tqdm`
+`scikit-learn` · `LightGBM` · `XGBoost` · `CatBoost` · `Streamlit` · `SHAP` · `pandas` · `NumPy`
 
 ---
 
-## 🚀 Training (Google Colab)
-
-The corpus is too large for most local machines, so the pipeline targets Colab GPUs.
+## 🚀 Running it
 
 ```bash
-!pip install -r /content/adrReports/requirements_colab.txt
-
-!python /content/adrReports/colab_pipeline/train_all_data_model.py \
-    --data-root /content/adrReports \
-    --output-dir /content/adr_model_artifacts \
-    --epochs 25 --batch-size 256 --max-auto-files 40
+pip install -r requirements.txt
+streamlit run app.py
 ```
 
-CUDA is detected automatically, with a CPU fallback for small test runs.
-See [`colab_pipeline/COLAB_SETUP.md`](colab_pipeline/COLAB_SETUP.md) for full setup.
+The app does single and batch prediction, shows top-k probabilities, visualises ensemble weights
+and per-label thresholds, and exposes per-label feature importances.
 
-### Artifacts produced
+**The trained bundle is not in this repository** — `ovr_ensemble_bundle.joblib` is 269 MB, far
+over GitHub's limits. Rebuild it with:
 
-| File | Contents |
-|---|---|
-| `adr_multilabel_model.pt` | Trained PyTorch weights |
-| `adr_preprocessor.pkl` | Scaler, label list, encoder name, ingestion metadata |
-| `metrics.json` | Micro/macro F1, AUROC, AUPR, best validation loss |
-| `validation_outputs.npz` | Validation logits, for threshold tuning |
+```bash
+python train_all.py
+```
+
+`models/training_metrics.json` *is* committed, so the numbers above are verifiable without
+retraining.
 
 ---
 
 ## 📁 Structure
 
 ```
-adrModel/
-├── colab_pipeline/
-│   ├── train_all_data_model.py   # end-to-end training pipeline (~790 lines)
-│   ├── download_datasets.py      # dataset retrieval
-│   ├── prepare_upload_bundle.py  # packaging for Colab
-│   └── COLAB_SETUP.md            # detailed setup
-└── requirements_colab.txt
+├── app.py                      Streamlit UI (prediction + SHAP insights)
+├── train_all.py                trains the ensemble that produced the results above
+├── run_all_experiments.py      experiment driver
+├── config/                     paths and parameters
+├── experiments/                ablation, baselines, temporal split, evaluation
+├── tools/                      dataset building, calibration, bundle evaluation
+├── models/
+│   └── training_metrics.json   committed; the bundle itself is too large
+└── colab_pipeline/             the unfinished multi-source design
 ```
 
 ---
 
 ## ⚠️ Scope
 
-A research and learning project built on public datasets. **Not validated for clinical use** and
-not a substitute for pharmacological review.
-
----
-
-## 🗺️ To finish this
-
-In rough order:
-
-- [ ] **Complete one training run.** Reduce scope first — a subset of labels and one or two data
-      sources — so a run fits in a free Colab session instead of needing the full corpus.
-- [ ] Publish the resulting `metrics.json` in this README
-- [ ] Per-label threshold tuning from the saved validation logits
-- [ ] Ablation: how much does each data source actually contribute?
-- [ ] Inference script for single-compound queries
-
-**Lesson learned:** I designed the pipeline for the whole corpus before checking it could train on
-hardware I actually had. Starting with a deliberately small slice and scaling up would have given
-me a working baseline months earlier.
+A student research project on public datasets. **Not a medical device**, not clinically validated,
+and not a basis for any decision about medication. Adverse reactions depend on dose, interactions
+and individual patient factors that this model does not see.
 
 ---
 
